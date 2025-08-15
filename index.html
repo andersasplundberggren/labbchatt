@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fiktiv Teams-chatt (demo)</title>
+  <meta name="description" content="En animerad, konfigurerbar fiktiv Teams-chatt att lägga på GitHub Pages. Editera deltagare och meddelanden i inbäddad JSON eller via messages.json." />
+  <style>
+    :root{
+      /* Justera färger vid behov */
+      --bg:#f3f2f1;              /* Teams-liknande bakgrund */
+      --card:#fff;               /* kort/bubblor */
+      --muted:#616161;          /* sekundär text */
+      --text:#202124;           /* primär text */
+      --border:#e6e6e6;
+      --me:#6264a7;             /* "min" bubbel-färg (Teams-lila) */
+      --me-text:#fff;
+      --others:#ffffff;         /* andras bubbel-färg */
+      --others-text:#202124;
+      --accent:#4f52b2;         /* knappar/markering */
+      --system-join:#22c55e;    /* grön för anslutning */
+      --system-remove:#ef4444;  /* röd för borttagning */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      display:flex; flex-direction:column;
+    }
+    header{
+      position:sticky; top:0; z-index:10;
+      background:linear-gradient(180deg,#fff,rgba(255,255,255,.95));
+      border-bottom:1px solid var(--border);
+      padding:.75rem 1rem; display:flex; align-items:center; gap:.75rem;
+    }
+    .dot{width:8px;height:8px;background:#7f7f7f;border-radius:999px;display:inline-block}
+    .title{font-weight:700}
+    .tag{font-size:.8rem;color:var(--muted)}
+    .controls{margin-left:auto;display:flex;gap:.5rem;align-items:center}
+    button, .btn{border:1px solid var(--border); background:#fff; border-radius:.75rem; padding:.4rem .7rem; cursor:pointer}
+    button:hover{border-color:#cfcfcf}
+    main{flex:1; display:flex; flex-direction:column;}
+    .chat{
+      flex:1; height:0; overflow-y:auto; padding:1rem; display:flex; flex-direction:column; gap:.5rem;
+      min-height:400px; max-height:calc(100vh - 120px);
+    }
+    /* Systemrad (datumlinjal och anslutningsmeddelanden) */
+    .system{
+      align-self:center; font-size:.82rem; color:var(--muted); background:#fff; 
+      border:1px solid var(--border); padding:.2rem .6rem; border-radius:999px; margin:.5rem 0
+    }
+    
+    /* Systemmeddelanden för anslutning/borttagning */
+    .system.join{
+      color:#166534; background:#dcfce7; border-color:#bbf7d0;
+    }
+    .system.remove{
+      color:#991b1b; background:#fecaca; border-color:#fca5a5;
+    }
+
+    /* Meddelanderad */
+    .row{display:flex; gap:.5rem; align-items:flex-end;}
+    .row.me{justify-content:flex-end}
+
+    .avatar{
+      width:36px; height:36px; border-radius:50%; flex:0 0 36px;
+      display:grid; place-items:center; font-weight:600; color:#fff;
+      background:#888; user-select:none;
+      box-shadow:0 1px 0 rgba(0,0,0,.04);
+    }
+
+    .bubble{
+      position:relative; max-width:min(700px,80%); padding:.55rem .7rem; border-radius:1rem; box-shadow:0 1px 0 rgba(0,0,0,.05); border:1px solid var(--border);
+      background:var(--others); color:var(--others-text);
+    }
+    .me .bubble{ background:var(--me); color:var(--me-text); border-color:transparent }
+
+    .name{font-size:.78rem; font-weight:700; margin-bottom:.15rem; opacity:.9}
+    .text{white-space:pre-wrap}
+    .meta{display:flex; gap:.4rem; align-items:center; font-size:.72rem; opacity:.8; margin-top:.25rem}
+
+    /* Skrivindikator */
+    .typing{
+      display:inline-flex; gap:.32rem; align-items:center; padding:.25rem .45rem; border-radius:.75rem; background:#e9e9ee; border:1px solid #dad9e0; color:#555; font-weight:600;
+    }
+    .typing .dot{animation:blink 1.3s infinite ease-in-out}
+    .typing .dot:nth-child(2){animation-delay:.15s}
+    .typing .dot:nth-child(3){animation-delay:.3s}
+    @keyframes blink{0%,80%,100%{opacity:.15; transform:translateY(0)}40%{opacity:1; transform:translateY(-2px)}}
+
+    /* Footer info */
+    footer{padding:.5rem 1rem; color:var(--muted); font-size:.8rem; display:flex; gap:1rem; align-items:center; border-top:1px solid var(--border); background:#fff}
+    code.inline{background:#f5f5f7;border:1px solid #e9e9ef;border-radius:.4rem;padding:.1rem .35rem}
+
+    /* Speciella meddelandetyper */
+    .gif-container {
+      margin-top: .5rem; border-radius: .75rem; overflow: hidden; max-width: 300px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.12);
+    }
+    .gif-container img {
+      width: 100%; height: auto; display: block;
+    }
+    
+    .link-preview {
+      margin-top: .5rem; border: 1px solid var(--border); border-radius: .75rem; 
+      background: #f8f9fa; padding: .75rem; max-width: 350px;
+    }
+    .link-preview .link-title {
+      font-weight: 600; color: var(--accent); margin-bottom: .25rem; font-size: .9rem;
+    }
+    .link-preview .link-desc {
+      color: var(--muted); font-size: .8rem; line-height: 1.3;
+    }
+    .link-preview .link-url {
+      color: var(--accent); font-size: .75rem; margin-top: .25rem; text-decoration: none;
+    }
+    
+    .attachment {
+      margin-top: .5rem; display: flex; align-items: center; gap: .75rem;
+      padding: .75rem; border: 1px solid var(--border); border-radius: .75rem;
+      background: #f8f9fa; max-width: 280px; cursor: pointer;
+    }
+    .attachment:hover { background: #f0f1f2; }
+    .attachment-icon {
+      width: 40px; height: 40px; border-radius: .5rem; display: grid; place-items: center;
+      font-weight: 700; color: #fff; font-size: .8rem;
+    }
+    .attachment-info .name { font-weight: 600; font-size: .85rem; }
+    .attachment-info .size { color: var(--muted); font-size: .75rem; }
+    
+    .reaction-container {
+      margin-top: .5rem; display: flex; gap: .25rem; flex-wrap: wrap;
+    }
+    .reaction {
+      display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .4rem;
+      background: #e3f2fd; border: 1px solid #bbdefb; border-radius: .75rem;
+      font-size: .75rem; color: #1976d2;
+    }
+    
+    .voice-message {
+      margin-top: .5rem; display: flex; align-items: center; gap: .75rem;
+      padding: .5rem .75rem; background: #f0f4ff; border-radius: .75rem;
+      border: 1px solid #d1d9ff; max-width: 250px;
+    }
+    .voice-play-btn {
+      width: 32px; height: 32px; border-radius: 50%; background: var(--accent);
+      color: white; border: none; display: grid; place-items: center; cursor: pointer;
+    }
+    /* Liten skärm: minska maxbredd */
+    @media (max-width:600px){ 
+      .bubble{max-width:86%} 
+      .gif-container, .link-preview, .attachment { max-width: 250px; }
+      .voice-message { max-width: 200px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+    <div class="title">Teamets chatt</div>
+    <div class="tag" id="roomTag">#projekt-kanal</div>
+    <div class="controls">
+      <button id="btnRestart" title="Starta om">↻ Spela igen</button>
+      <button id="btnPause" title="Pausa/fortsätt">⏯︎ Pausa</button>
+      <label class="tag"><input type="checkbox" id="chkLoop"/> Loop</label>
+      <span class="tag">Hastighet
+        <select id="speed">
+          <option value="1">1x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+      </span>
+    </div>
+  </header>
+  <main>
+    <div id="chat" class="chat" aria-live="polite" aria-atomic="false"></div>
+  </main>
+
+
+  <!-- ===== Inbäddad data (fallback om messages.json saknas) ===== -->
+  <script type="application/json" id="chat-data">
+  {
+    "room": "#projekt-kanal",
+    "startsAt": "2025-08-15T09:00:00+02:00",
+    "timezone": "Europe/Stockholm",
+    "me": "susanne",
+    "participants": [
+      {"id":"susanne","name":"Susanne Afzelius","color":"#6a6cc7"},
+      {"id":"annsofie","name":"Ann-Sofie Stendalen","color":"#d17a22"},
+      {"id":"robin","name":"Robin Ingbrandt","color":"#1f8f77"},
+      {"id":"christian","name":"Christian Vestas","color":"#0d9488"},
+      {"id":"tony","name":"Tony Ring","color":"#7c3aed"}
+    ],
+    "timeline": [
+      {"type":"system","text":"Fredag 15 augusti"},
+      {"type":"join","user":"susanne","delayMs":1000},
+      {"type":"join","user":"annsofie","delayMs":2000},
+      {"type":"typing","from":"susanne","ms":1200},
+      {"type":"message","from":"susanne","text":"Tjohoo gänget! Dags att planera ledardag för hösten!","delayMs":5000},
+      {"type":"typing","from":"annsofie","ms":900},
+      {"type":"message","from":"annsofie","text":"Yes! Äntligen!","messageType":"text","mediaData":{"reactions":[{"emoji":"🎉","count":3},{"emoji":"❤️","count":1}]},"delayMs":3000},
+      {"type":"typing","from":"annsofie","ms":1500},
+      {"type":"message","from":"annsofie","text":"Hittade en bra GIF som beskriver känslan","messageType":"gif","mediaData":{"url":"https://media.giphy.com/media/kyLYXonQYYfwYDIeZl/giphy.gif","alt":"Excited celebration GIF"},"delayMs":4000},
+      {"type":"join","user":"robin","delayMs":3000},
+      {"type":"typing","from":"robin","ms":1100},
+      {"type":"message","from":"robin","text":"Skickar in en liten brasklapp här. Kolla så allt är upphandlat. Tips från coachen typ 😉","delayMs":5000},
+      {"type":"typing","from":"robin","ms":2000},
+      {"type":"message","from":"robin","text":"Här är en bra artikel om event-planering","messageType":"link","mediaData":{"title":"Event Planning Best Practices 2024","description":"En omfattande guide för att planera framgångsrika företagsevent och konferenser.","url":"https://eventguide.se/best-practices","domain":"eventguide.se"},"delayMs":6000},
+      {"type":"join","user":"christian","delayMs":2000},
+      {"type":"typing","from":"christian","ms":1500},
+      {"type":"message","from":"christian","text":"Budgeten ser tight ut, om något ska bokas ta något billigt 🫣.","delayMs":6000},
+      {"type":"typing","from":"christian","ms":2200},
+      {"type":"message","from":"christian","text":"Bifogar budgetkalkylen","messageType":"attachment","mediaData":{"type":"pdf","filename":"Budget_Ledardag_2024.pdf","size":"245 KB"},"delayMs":4000},
+      {"type":"join","user":"tony","delayMs":1500},
+      {"type":"typing","from":"tony","ms":1800},
+      {"type":"message","from":"tony","text":"","messageType":"voice","mediaData":{"duration":"0:23","progress":45},"delayMs":3000},
+      {"type":"typing","from":"christian","ms":800},
+      {"type":"message","from":"christian","text":"Alltså det finns en slant men inga fantasisummor 🤑","messageType":"text","mediaData":{"reactions":[{"emoji":"💸","count":2},{"emoji":"😅","count":4}]},"delayMs":250},
+      {"type":"typing","from":"susanne","ms":1000},
+      {"type":"message","from":"susanne","text":"Här är förslaget på program","messageType":"attachment","mediaData":{"type":"doc","filename":"Program_Ledardag.docx","size":"156 KB"},"delayMs":5000},
+      {"type":"remove","removedBy":"susanne","removedUser":"tony","delayMs":3000}
+    ]
+  }
+  </script>
+
+  <script>
+  // ====== Hjälpfunktioner ======
+  const $ = (sel, ctx=document) => ctx.querySelector(sel);
+  const $$ = (sel, ctx=document) => Array.from(ctx.querySelectorAll(sel));
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function initials(name){
+    return name.split(/\s+/).map(p=>p[0]).join('').slice(0,2).toUpperCase();
+  }
+
+  function fmtTime(date){
+    try{ return new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit'}).format(date); }
+    catch{ return date.toLocaleTimeString().slice(0,5) }
+  }
+
+  // ====== Ladda data (messages.json eller inbäddat) ======
+  async function loadData(){
+    const urlParam = new URLSearchParams(location.search);
+    const external = urlParam.get('src') || 'messages.json';
+    try{
+      const res = await fetch(external, {cache:'no-store'});
+      if(res.ok){
+        const json = await res.json();
+        return json;
+      }
+      throw new Error('Ingen extern messages.json');
+    }catch(err){
+      const fallback = JSON.parse(document.getElementById('chat-data').textContent);
+      return fallback;
+    }
+  }
+
+  // ====== Renderare ======
+  function makeRow({me, p, text, time, typing=false, messageType='text', mediaData=null}){
+    const row = document.createElement('div');
+    row.className = 'row' + (me ? ' me' : '');
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    avatar.style.background = p.color || '#888';
+    avatar.textContent = initials(p.name || p.id || '?');
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    if(typing){
+      const w = document.createElement('div');
+      w.className = 'typing';
+      w.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+      bubble.appendChild(w);
+    } else {
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = p.name || p.id || 'Okänd';
+      
+      const txt = document.createElement('div');
+      txt.className = 'text';
+      txt.textContent = text;
+      
+      bubble.appendChild(name);
+      bubble.appendChild(txt);
+      
+      // Lägg till speciellt innehåll baserat på meddelandetyp
+      if(messageType === 'gif' && mediaData) {
+        const gifContainer = document.createElement('div');
+        gifContainer.className = 'gif-container';
+        const img = document.createElement('img');
+        img.src = mediaData.url;
+        img.alt = mediaData.alt || 'GIF';
+        gifContainer.appendChild(img);
+        bubble.appendChild(gifContainer);
+      }
+      
+      if(messageType === 'link' && mediaData) {
+        const linkPreview = document.createElement('div');
+        linkPreview.className = 'link-preview';
+        linkPreview.innerHTML = `
+          <div class="link-title">${mediaData.title}</div>
+          <div class="link-desc">${mediaData.description}</div>
+          <a href="${mediaData.url}" class="link-url" target="_blank">${mediaData.domain}</a>
+        `;
+        bubble.appendChild(linkPreview);
+      }
+      
+      if(messageType === 'attachment' && mediaData) {
+        const attachment = document.createElement('div');
+        attachment.className = 'attachment';
+        const iconBg = mediaData.type === 'pdf' ? '#e53e3e' : 
+                     mediaData.type === 'doc' ? '#2b6cb0' : 
+                     mediaData.type === 'xls' ? '#38a169' : '#6b46c1';
+        attachment.innerHTML = `
+          <div class="attachment-icon" style="background:${iconBg}">
+            ${mediaData.type.toUpperCase()}
+          </div>
+          <div class="attachment-info">
+            <div class="name">${mediaData.filename}</div>
+            <div class="size">${mediaData.size}</div>
+          </div>
+        `;
+        bubble.appendChild(attachment);
+      }
+      
+      if(messageType === 'voice' && mediaData) {
+        const voiceMsg = document.createElement('div');
+        voiceMsg.className = 'voice-message';
+        voiceMsg.innerHTML = `
+          <button class="voice-play-btn">▶</button>
+          <div style="flex:1; height:20px; background:#ddd; border-radius:10px; position:relative;">
+            <div style="width:${mediaData.progress||30}%; height:100%; background:var(--accent); border-radius:10px;"></div>
+          </div>
+          <div class="voice-duration">${mediaData.duration}</div>
+        `;
+        bubble.appendChild(voiceMsg);
+      }
+      
+      if(mediaData && mediaData.reactions) {
+        const reactionContainer = document.createElement('div');
+        reactionContainer.className = 'reaction-container';
+        mediaData.reactions.forEach(reaction => {
+          const reactionEl = document.createElement('span');
+          reactionEl.className = 'reaction';
+          reactionEl.innerHTML = `${reaction.emoji} ${reaction.count}`;
+          reactionContainer.appendChild(reactionEl);
+        });
+        bubble.appendChild(reactionContainer);
+      }
+      
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = fmtTime(time);
+      bubble.appendChild(meta);
+    }
+
+    if(me){
+      // egen rad: bubblan före avatar
+      row.appendChild(bubble);
+      row.appendChild(avatar);
+    }else{
+      row.appendChild(avatar);
+      row.appendChild(bubble);
+    }
+
+    return row;
+  }
+
+  function makeSystem(text, type = 'normal'){
+    const el = document.createElement('div');
+    el.className = 'system';
+    if(type === 'join') el.className += ' join';
+    if(type === 'remove') el.className += ' remove';
+    el.textContent = text;
+    return el;
+  }
+
+  // ====== Spelare ======
+  let abort = false;
+  let paused = false;
+  function setPaused(v){ paused = v; $('#btnPause').textContent = v ? '▶︎ Fortsätt' : '⏸︎ Pausa'; }
+
+  async function play(data){
+    abort = false; setPaused(false);
+    const chat = document.getElementById('chat');
+    chat.innerHTML = '';
+
+    $('#roomTag').textContent = data.room || '#kanal';
+
+    const byId = Object.fromEntries((data.participants||[]).map(p=>[p.id,p]));
+    const meId = data.me || null;
+
+    let cursor = new Date(data.startsAt || Date.now());
+
+    // Funktion för att hålla chatten i botten och ta bort gamla meddelanden
+    function addToChatAndScroll(element) {
+      chat.appendChild(element);
+      
+      // Ta bort gamla meddelanden om det blir för många (håll max ~50 meddelanden)
+      while(chat.children.length > 50) {
+        chat.removeChild(chat.firstChild);
+      }
+      
+      // Scrolla till botten
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    for(const step of (data.timeline||[])){
+      if(abort) return;
+
+      if(step.type === 'system'){
+        addToChatAndScroll(makeSystem(step.text));
+      }
+      else if(step.type === 'join'){
+        const p = byId[step.user] || { id: step.user, name: step.user };
+        const text = `${p.name || p.id} anslöt till chatten`;
+        addToChatAndScroll(makeSystem(text, 'join'));
+        const speed = parseFloat($('#speed').value)||1;
+        await waitWhile((step.delayMs || 1000) / speed);
+        cursor = new Date(cursor.getTime() + Math.max(10_000, (step.delayMs||1000)*2));
+      }
+      else if(step.type === 'remove'){
+        const removedBy = byId[step.removedBy] || { id: step.removedBy, name: step.removedBy };
+        const removedUser = byId[step.removedUser] || { id: step.removedUser, name: step.removedUser };
+        const text = `${removedBy.name || removedBy.id} tog bort ${removedUser.name || removedUser.id} från chatten`;
+        addToChatAndScroll(makeSystem(text, 'remove'));
+        const speed = parseFloat($('#speed').value)||1;
+        await waitWhile((step.delayMs || 1000) / speed);
+        cursor = new Date(cursor.getTime() + Math.max(10_000, (step.delayMs||1000)*2));
+      }
+      else if(step.type === 'typing'){
+        const p = byId[step.from] || { id: step.from, name: step.from, color: '#888' };
+        const row = makeRow({me: step.from===meId, p, typing:true});
+        addToChatAndScroll(row);
+        const speed = parseFloat($('#speed').value)||1;
+        await waitWhile(step.ms / speed);
+        row.remove();
+      }
+      else if(step.type === 'message'){
+        const p = byId[step.from] || { id: step.from, name: step.from, color: '#888' };
+        const row = makeRow({
+          me: step.from===meId, 
+          p, 
+          text: step.text, 
+          time: cursor, 
+          messageType: step.messageType || 'text',
+          mediaData: step.mediaData || null
+        });
+        addToChatAndScroll(row);
+        const speed = parseFloat($('#speed').value)||1;
+        await waitWhile((step.delayMs || 500) / speed);
+        // öka klockan lite så det ser rimligt ut
+        cursor = new Date(cursor.getTime() + Math.max(30_000, (step.delayMs||500)*5));
+      }
+    }
+
+    if($('#chkLoop').checked && !abort){
+      await sleep(600);
+      play(data);
+    }
+  }
+
+  async function waitWhile(ms){
+    const start = performance.now();
+    while(performance.now() - start < ms){
+      if(abort) return;
+      if(paused){ await sleep(60); continue; }
+      await sleep(16);
+    }
+  }
+
+  // ====== UI-hooks ======
+  document.addEventListener('DOMContentLoaded', async () => {
+    const data = await loadData();
+    $('#btnRestart').addEventListener('click', ()=>{ abort = true; play(data); });
+    $('#btnPause').addEventListener('click', ()=> setPaused(!paused));
+    $('#speed').addEventListener('change', ()=>{});
+
+    play(data);
+  });
+  </script>
+</body>
+</html>
